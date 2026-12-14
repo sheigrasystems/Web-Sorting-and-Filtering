@@ -368,7 +368,6 @@ Class csWebFilterManager is a cWebObject
             If (bFilter) Begin
                 Get Server of hoWebList to hoServer
     
-                Get SQLEscapedStr of hoServer sText to sText
                 WebGet pbFilterOnHiddenColumns of hoFilterForm to bFilterOnHidden
                 Get phoColumnObjects of hoWebList to hoColumnObjects
 
@@ -411,6 +410,8 @@ Class csWebFilterManager is a cWebObject
                     For i from 0 to (SizeOfArray(aValues)-1)
                         Move (Trim(aValues[i])) to sText
                         If (Length(sText)>=iMin) Begin
+                            // Search terms come from the client: escape each one exactly once, where it enters the literal.
+                            Get SQLEscapedStr of hoServer sText to sText
                             If (sPredBlock>"") Begin
                                 Move (sPredBlock+" AND ") to sPredBlock
                                 Move (ResizeArray(aPreds,0)) to aPreds
@@ -528,13 +529,20 @@ Class csWebFilterManager is a cWebObject
                                 Move (Replaces("'",aFilters[i].sFilter,"")) to aFilters[i].sFilter   
                             End
                         End
-                        If (aFilters[i].iDF_Type<>DF_BCD) Begin
+                        If (aFilters[i].iDF_Type=DF_BCD) Begin
+                            // Numeric values are not quoted, so only a plain decimal number may reach the SQL.
+                            // A value that is not one yields "" and the filter is left out.
+                            Get SqlNumericLiteral aFilters[i].sFilter to aFilters[i].sFilter
+                        End
+                        Else Begin
                             Move ("'"+aFilters[i].sFilter+"'") to aFilters[i].sFilter
                             If (aFilters[i].iDF_Type=DF_ASCII) Begin
                                 Move ('N'+aFilters[i].sFilter) to aFilters[i].sFilter
                             End
                         End
-                        Move (SFormat("%1 %2 %3",sField,aConditions[aFilters[i].eCondition],aFilters[i].sFilter)) to sWhere
+                        If (aFilters[i].sFilter<>"") Begin
+                            Move (SFormat("%1 %2 %3",sField,aConditions[aFilters[i].eCondition],aFilters[i].sFilter)) to sWhere
+                        End
                     End
                     If (sWhere<>'') Begin
                         If (iMain_File<>aFilters[i].iFile and aFilters[i].iFile>0) Begin
@@ -597,6 +605,42 @@ Class csWebFilterManager is a cWebObject
         Function_Return sSqlFilter
     End_Function
 
+    // Returns sValue as a SQL numeric literal, or "" when it is not a plain decimal number:
+    // an optional leading minus sign, digits, and at most one decimal separator ("." or the
+    // application's decimal separator). The literal always uses "." as its decimal separator.
+    { Visibility = Private }
+    Function SqlNumericLiteral String sValue Returns String
+        Integer i iLength iDecimalSeparator iDigits
+        Boolean bSeparator
+        String  sChar sLiteral
+
+        Move (Trim(sValue)) to sValue
+        Move (Length(sValue)) to iLength
+        Get_Attribute DF_DECIMAL_SEPARATOR to iDecimalSeparator
+        For i from 1 to iLength
+            Move (Mid(sValue,1,i)) to sChar
+            Case Begin
+                Case (i=1 and sChar="-")
+                    Move sChar to sLiteral
+                    Case Break
+                Case (Pos(sChar,"0123456789")>0)
+                    Move (sLiteral+sChar) to sLiteral
+                    Increment iDigits
+                    Case Break
+                Case ((sChar="." or sChar=Character(iDecimalSeparator)) and not(bSeparator))
+                    Move (sLiteral+".") to sLiteral
+                    Move True to bSeparator
+                    Case Break
+                Case Else
+                    Function_Return ""
+            Case End
+        Loop
+        If (iDigits=0) Begin
+            Function_Return ""
+        End
+        Function_Return sLiteral
+    End_Function
+
     Function SQLStrAppend String sSQLFilter String sValue Returns String
         Get SQLStrAppend of (phoSQLHelper(Self)) sSqlFilter sValue to sSqlFilter
         Function_Return sSQLFilter
@@ -640,10 +684,32 @@ Class csWebFilterManager is a cWebObject
         Function_Return sFilters
     End_Function
 
+    // A layout can come from the client (local storage), so only the values it holds are
+    // used. The filter definitions (table, column, type, condition, default, dependency)
+    // always stay as registered on the server.
+    { Visibility = Private }
+    Function MergeSavedFilterValues tWebFilter[] aFilters tWebFilter[] aSaved Returns tWebFilter[]
+        Integer i iSaved
+
+        For i from 0 to (SizeOfArray(aFilters)-1)
+            For iSaved from 0 to (SizeOfArray(aSaved)-1)
+                If (Uppercase(aSaved[iSaved].sName)=Uppercase(aFilters[i].sName)) Begin
+                    Move aSaved[iSaved].sValue   to aFilters[i].sValue
+                    Move aSaved[iSaved].sValue   to aFilters[i].sFilter
+                    Move aSaved[iSaved].sDisplay to aFilters[i].sDisplay
+                    Move aSaved[iSaved].bActive  to aFilters[i].bActive
+                    Move (aFilters[i].sValue<>aFilters[i].sDefault) to aFilters[i].bChanged
+                    Break
+                End
+            Loop
+        Loop
+        Function_Return aFilters
+    End_Function
+
     // Applies a previously persisted filter layout. This can be called after an
     // OnLoadFilters implementation has selected and retrieved a named layout.
     Procedure ApplyFilterLayout String sFilters Boolean bFound
-        tWebFilter[] aFilters
+        tWebFilter[] aFilters aSaved
         Handle hoJson
         Boolean bOk
 
@@ -652,8 +718,11 @@ Class csWebFilterManager is a cWebObject
             Get Create (RefClass(cJsonObject)) to hoJson
             Get ParseString of hoJson sFilters to bOk
             If (bOk) Begin
-                Get JsonToDataType of hoJson to aFilters
+                Get JsonToDataType of hoJson to aSaved
+                WebGet paFilters to aFilters
+                Get MergeSavedFilterValues aFilters aSaved to aFilters
                 WebSet paFilters to aFilters
+                Send ApplySelectedFilterValues
                 Send ApplyFilters
             End
             Else Begin
