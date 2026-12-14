@@ -2,6 +2,7 @@
 Use cWebObject.pkg
 Use cSqlQuery.pkg
 Use sql.pkg
+Use HtmlEncode.pkg
 
 Use WebFilterPanel.wo
 
@@ -133,26 +134,15 @@ Class csWebFilterManager is a cWebObject
         Function_Return (SizeOfArray(aFilters))
     End_Function
     
-    // Encodes text for use in HTML element content and in double- or single-quoted attribute values.
-    { Visibility = Private }
-    Function HtmlEncode String sText Returns String
-        Move (Replaces("&",sText,"&amp;"))  to sText   // must come first
-        Move (Replaces("<",sText,"&lt;"))   to sText
-        Move (Replaces(">",sText,"&gt;"))   to sText
-        Move (Replaces('"',sText,"&quot;")) to sText
-        Move (Replaces("'",sText,"&#39;"))  to sText
-        Function_Return sText
-    End_Function
-
     // The tags are rendered as raw HTML by csWebFilterTagsDisplay (a cWebHtmlBox). Captions and
     // values can hold user-typed search text, database values (combo descriptions) or text from
     // a saved layout, so every value is encoded here.
     Function FilterTagHtml String sCaption String sFilter String sOnClickParam Returns String[]
         String[] aHtml
 
-        Get HtmlEncode sCaption      to sCaption
-        Get HtmlEncode sFilter       to sFilter
-        Get HtmlEncode sOnClickParam to sOnClickParam
+        Move (HtmlEncodeNoCrLf(sCaption))      to sCaption
+        Move (HtmlEncodeNoCrLf(sFilter))       to sFilter
+        Move (HtmlEncodeNoCrLf(sOnClickParam)) to sOnClickParam
 
         Move  '    <span Class="Filter">' to aHtml[-1]
         Move ('        <span Class="Filter-label">'+sCaption+': '+sFilter+'</span>') to aHtml[-1]   
