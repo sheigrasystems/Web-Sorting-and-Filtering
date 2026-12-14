@@ -23,6 +23,8 @@ Send ApplyFilterLayout sLayout True
 
 The Boolean tells the manager whether a saved layout was found. Passing `False` allows it to update the controls appropriately when no layout exists.
 
+A layout may come from the browser, so `ApplyFilterLayout` restores only the values it holds. Each saved value is matched to a registered filter by name. The filter definitions (table, column, type, condition and default) always come from the filters registered in the Data Dictionaries. A saved value whose filter has been renamed or removed is ignored.
+
 ## Replacing local storage
 
 Override the following events in the `csWebFilterManager` object. Set `bHandled` to `True` when the application has taken responsibility; otherwise the manager falls back to browser local storage.
